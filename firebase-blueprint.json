@@ -1,0 +1,474 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private campus karma, device location area label, and pinned confession IDs for an authenticated user (strictly owner-only, zero PII stored).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "karma": {
+          "type": "number",
+          "description": "Campus karma points earned from posting, replying, and voting"
+        },
+        "locationName": {
+          "type": "string",
+          "description": "Privacy-safe locality name detected from the user's device location",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "postCount": {
+          "type": "number",
+          "description": "Total confessions authored by this user"
+        },
+        "replyCount": {
+          "type": "number",
+          "description": "Total replies authored by this user"
+        },
+        "voteCount": {
+          "type": "number",
+          "description": "Total votes cast by this user"
+        },
+        "pinnedIds": {
+          "type": "array",
+          "description": "Bounded list (max 50) of bookmarked confession document IDs"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update"
+        }
+      },
+      "required": [
+        "uid",
+        "karma",
+        "postCount",
+        "replyCount",
+        "voteCount",
+        "pinnedIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Confession": {
+      "title": "Confession",
+      "description": "An anonymous confession card styled with Jodel colors, device location label, vote score, emoji reactions, optional anonymous poll, and optional 24-hour expiration.",
+      "type": "object",
+      "properties": {
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the author (never displayed publicly)",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "body": {
+          "type": "string",
+          "description": "Confession text content",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "channel": {
+          "type": "string",
+          "description": "Confessions channel",
+          "enum": ["Confessions"],
+          "maxLength": 32
+        },
+        "color": {
+          "type": "string",
+          "description": "Signature card color theme",
+          "enum": [
+            "tangerine",
+            "cobalt",
+            "emerald",
+            "crimson",
+            "ochre",
+            "slate"
+          ],
+          "maxLength": 16
+        },
+        "locationName": {
+          "type": "string",
+          "description": "Privacy-safe locality name detected from the poster's device location",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "hashtags": {
+          "type": "array",
+          "description": "Bounded list (max 5) of extracted hashtags"
+        },
+        "score": {
+          "type": "number",
+          "description": "Net upvote/downvote score"
+        },
+        "replyCount": {
+          "type": "number",
+          "description": "Total replies in thread"
+        },
+        "reportCount": {
+          "type": "number",
+          "description": "Number of community flags"
+        },
+        "status": {
+          "type": "string",
+          "description": "Moderation and visibility lifecycle status",
+          "enum": ["active", "hidden", "removed"],
+          "maxLength": 16
+        },
+        "hasPoll": {
+          "type": "boolean",
+          "description": "Whether an anonymous poll is attached"
+        },
+        "pollOptions": {
+          "type": "array",
+          "description": "Bounded list (0 or 2-4) of poll option labels"
+        },
+        "pollCounts": {
+          "type": "array",
+          "description": "Bounded list (0 or 2-4) of integer vote counts matching pollOptions"
+        },
+        "reactions": {
+          "type": "object",
+          "description": "Fixed-key map of emoji reaction counts (laugh, relatable, shocked, support)"
+        },
+        "isEphemeral": {
+          "type": "boolean",
+          "description": "Whether the confession expires after 24 hours (Late Night mode)"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Expiration timestamp for 24-hour ephemeral confessions (null when permanent)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest modification"
+        }
+      },
+      "required": [
+        "authorUid",
+        "body",
+        "channel",
+        "color",
+        "hashtags",
+        "score",
+        "replyCount",
+        "reportCount",
+        "status",
+        "hasPoll",
+        "pollOptions",
+        "pollCounts",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Reply": {
+      "title": "Reply",
+      "description": "An anonymous thread reply with per-thread handle (OJ or #1, #2, ...) and voting.",
+      "type": "object",
+      "properties": {
+        "confessionId": {
+          "type": "string",
+          "description": "Parent confession ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the reply author (never shown publicly)",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "anonHandle": {
+          "type": "string",
+          "description": "Per-thread anonymous label such as OJ, #1, #2",
+          "minLength": 2,
+          "maxLength": 8,
+          "pattern": "^(OJ|#[1-9][0-9]{0,2})$"
+        },
+        "isOJ": {
+          "type": "boolean",
+          "description": "True if reply author is the Original Jodeler of the parent confession"
+        },
+        "body": {
+          "type": "string",
+          "description": "Reply message content",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "score": {
+          "type": "number",
+          "description": "Net upvote/downvote score for this reply"
+        },
+        "status": {
+          "type": "string",
+          "description": "Reply lifecycle state",
+          "enum": ["active", "removed"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of update"
+        }
+      },
+      "required": [
+        "confessionId",
+        "authorUid",
+        "anonHandle",
+        "isOJ",
+        "body",
+        "score",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConfessionVote": {
+      "title": "ConfessionVote",
+      "description": "Single-user vote record (+1 or -1) on a confession, keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "confessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "value": {
+          "type": "number",
+          "enum": [-1, 1]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "confessionId", "value", "createdAt", "updatedAt"]
+    },
+    "ConfessionReaction": {
+      "title": "ConfessionReaction",
+      "description": "Single-user emoji reaction record on a confession, keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "confessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reaction": {
+          "type": "string",
+          "enum": ["laugh", "relatable", "shocked", "support"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "confessionId", "reaction", "createdAt", "updatedAt"]
+    },
+    "ReplyVote": {
+      "title": "ReplyVote",
+      "description": "Single-user vote record (+1 or -1) on a reply, keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "value": {
+          "type": "number",
+          "enum": [-1, 1]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "replyId", "value", "createdAt", "updatedAt"]
+    },
+    "PollVote": {
+      "title": "PollVote",
+      "description": "Single-user immutable poll choice on a confession poll, keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "confessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "optionIndex": {
+          "type": "number",
+          "enum": [0, 1, 2, 3]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "confessionId", "optionIndex", "createdAt"]
+    },
+    "ConfessionReport": {
+      "title": "ConfessionReport",
+      "description": "Single-user community moderation report on a confession, keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "confessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "Harassment",
+            "Personal Info / Doxxing",
+            "Spam",
+            "Hate Speech"
+          ],
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "confessionId", "reason", "createdAt"]
+    },
+    "DailyPromptSetting": {
+      "title": "DailyPromptSetting",
+      "description": "Admin-managed custom Question of the Day prompt stored at /settings/dailyPrompt.",
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "description": "Custom daily prompt text shown to all users",
+          "minLength": 8,
+          "maxLength": 220
+        },
+        "hashtag": {
+          "type": "string",
+          "description": "Hashtag associated with the prompt (default #qotd)",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^#[a-zA-Z0-9_]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update"
+        }
+      },
+      "required": ["question", "hashtag", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/DailyPromptSetting" },
+      "description": "Admin-managed app settings such as the daily Question of the Day prompt."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only karma, campus zone preference, and pinned confession IDs."
+    },
+    "/confessions/{confessionId}": {
+      "schema": { "$ref": "#/entities/Confession" },
+      "description": "Anonymous campus confession posts."
+    },
+    "/confessions/{confessionId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/Reply" },
+      "description": "Anonymous thread replies under a confession."
+    },
+    "/confessions/{confessionId}/votes/{voteId}": {
+      "schema": { "$ref": "#/entities/ConfessionVote" },
+      "description": "Per-user vote records on a confession."
+    },
+    "/confessions/{confessionId}/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/ConfessionReaction" },
+      "description": "Per-user emoji reaction records on a confession."
+    },
+    "/confessions/{confessionId}/pollVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/PollVote" },
+      "description": "Per-user poll selections on a confession poll."
+    },
+    "/confessions/{confessionId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ConfessionReport" },
+      "description": "Per-user moderation reports on a confession."
+    },
+    "/confessions/{confessionId}/replies/{replyId}/replyVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/ReplyVote" },
+      "description": "Per-user vote records on a reply."
+    }
+  }
+}

@@ -1,0 +1,670 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'paulfrimpong304@gmail.com';
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLocationName(loc) {
+      return loc is string && loc.size() >= 1 && loc.size() <= 80;
+    }
+
+    // Legacy optional validator retained strictly so pre-existing documents remain updatable
+    function isValidCampusZone(zone) {
+      return zone is string && zone.size() <= 40 && zone in [
+        'CS Department',
+        'Main Library',
+        'Science Block',
+        'Hall of Residence',
+        'Night Market',
+        'Campus Wide'
+      ];
+    }
+
+    // New confessions strictly enforce channel == 'Confessions' on create;
+    // legacy enum values remain readable/updatable for existing docs
+    function isValidChannel(channel) {
+      return channel is string && channel.size() <= 32 && channel in [
+        'Confessions',
+        'CS & Tech',
+        'Crush & Dating',
+        'Exams & Grades',
+        'Hostel Life',
+        'Late Night',
+        'Overheard',
+        'Advice'
+      ];
+    }
+
+    function isValidColor(color) {
+      return color is string && color.size() <= 16 && color in [
+        'tangerine',
+        'cobalt',
+        'emerald',
+        'crimson',
+        'ochre',
+        'slate'
+      ];
+    }
+
+    // Legacy optional validator retained strictly so pre-existing documents remain updatable
+    function isValidProximity(label) {
+      return label is string && label.size() <= 24 && label in [
+        'Here (< 500m)',
+        'Very close (< 1 km)',
+        'Near (< 3 km)',
+        'On Campus'
+      ];
+    }
+
+    function isValidStringArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidNumberArray(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is int);
+    }
+
+    function isZeroPollCounts(counts) {
+      return (counts.size() < 1 || counts[0] == 0) &&
+        (counts.size() < 2 || counts[1] == 0) &&
+        (counts.size() < 3 || counts[2] == 0) &&
+        (counts.size() < 4 || counts[3] == 0);
+    }
+
+    function isValidPollIncrement(newCounts, oldCounts) {
+      return newCounts.size() == oldCounts.size() &&
+        (newCounts.size() < 1 || (newCounts[0] is int && newCounts[0] >= oldCounts[0] && newCounts[0] <= oldCounts[0] + 1)) &&
+        (newCounts.size() < 2 || (newCounts[1] is int && newCounts[1] >= oldCounts[1] && newCounts[1] <= oldCounts[1] + 1)) &&
+        (newCounts.size() < 3 || (newCounts[2] is int && newCounts[2] >= oldCounts[2] && newCounts[2] <= oldCounts[2] + 1)) &&
+        (newCounts.size() < 4 || (newCounts[3] is int && newCounts[3] >= oldCounts[3] && newCounts[3] <= oldCounts[3] + 1));
+    }
+
+    function isValidReactionsMap(r) {
+      return r is map &&
+        r.keys().hasAll(['laugh', 'relatable', 'shocked', 'support']) &&
+        r.keys().hasOnly(['laugh', 'relatable', 'shocked', 'support']) &&
+        r.laugh is int && r.laugh >= 0 && r.laugh <= 100000 &&
+        r.relatable is int && r.relatable >= 0 && r.relatable <= 100000 &&
+        r.shocked is int && r.shocked >= 0 && r.shocked <= 100000 &&
+        r.support is int && r.support >= 0 && r.support <= 100000;
+    }
+
+    function isZeroReactionsMap(r) {
+      return isValidReactionsMap(r) &&
+        r.laugh == 0 && r.relatable == 0 && r.shocked == 0 && r.support == 0;
+    }
+
+    function isStepDelta(newVal, oldVal) {
+      return newVal >= oldVal - 1 && newVal <= oldVal + 1;
+    }
+
+    function isValidReactionDelta(newR, oldDoc) {
+      return (!('reactions' in oldDoc) &&
+          isStepDelta(newR.laugh, 0) &&
+          isStepDelta(newR.relatable, 0) &&
+          isStepDelta(newR.shocked, 0) &&
+          isStepDelta(newR.support, 0)) ||
+        (('reactions' in oldDoc) &&
+          isStepDelta(newR.laugh, oldDoc.reactions.laugh) &&
+          isStepDelta(newR.relatable, oldDoc.reactions.relatable) &&
+          isStepDelta(newR.shocked, oldDoc.reactions.shocked) &&
+          isStepDelta(newR.support, oldDoc.reactions.support));
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap Helpers)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'karma', 'postCount', 'replyCount',
+          'voteCount', 'pinnedIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'karma', 'locationName', 'campusZone', 'postCount', 'replyCount',
+          'voteCount', 'pinnedIds', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.karma is int && data.karma >= 0 && data.karma <= 1000000 &&
+        (!('locationName' in data) || isValidLocationName(data.locationName)) &&
+        (!('campusZone' in data) || isValidCampusZone(data.campusZone)) &&
+        data.postCount is int && data.postCount >= 0 && data.postCount <= 100000 &&
+        data.replyCount is int && data.replyCount >= 0 && data.replyCount <= 100000 &&
+        data.voteCount is int && data.voteCount >= 0 && data.voteCount <= 100000 &&
+        isValidStringArray(data.pinnedIds, 50) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConfession(data) {
+      return data.keys().hasAll([
+          'authorUid', 'body', 'channel', 'color', 'hashtags',
+          'score', 'replyCount', 'reportCount',
+          'status', 'hasPoll', 'pollOptions', 'pollCounts', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'authorUid', 'body', 'channel', 'color',
+          'locationName', 'campusZone', 'proximityLabel',
+          'hashtags', 'score', 'replyCount', 'reportCount',
+          'status', 'hasPoll', 'pollOptions', 'pollCounts',
+          'reactions', 'isEphemeral', 'expiresAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.authorUid) &&
+        data.body is string && data.body.size() >= 3 && data.body.size() <= 500 &&
+        isValidChannel(data.channel) &&
+        isValidColor(data.color) &&
+        (!('locationName' in data) || isValidLocationName(data.locationName)) &&
+        (!('campusZone' in data) || isValidCampusZone(data.campusZone)) &&
+        (!('proximityLabel' in data) || isValidProximity(data.proximityLabel)) &&
+        isValidStringArray(data.hashtags, 5) &&
+        data.score is int && data.score >= -100 && data.score <= 100000 &&
+        data.replyCount is int && data.replyCount >= 0 && data.replyCount <= 10000 &&
+        data.reportCount is int && data.reportCount >= 0 && data.reportCount <= 1000 &&
+        data.status is string && data.status.size() <= 16 && data.status in ['active', 'hidden', 'removed'] &&
+        data.hasPoll is bool &&
+        isValidStringArray(data.pollOptions, 4) &&
+        isValidNumberArray(data.pollCounts, 4) &&
+        data.pollOptions.size() == data.pollCounts.size() &&
+        ((data.hasPoll == false && data.pollOptions.size() == 0) ||
+         (data.hasPoll == true && data.pollOptions.size() >= 2 && data.pollOptions.size() <= 4)) &&
+        (!('reactions' in data) || isValidReactionsMap(data.reactions)) &&
+        (!('isEphemeral' in data) || data.isEphemeral is bool) &&
+        (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReply(data, confessionId) {
+      return data.keys().hasAll([
+          'confessionId', 'authorUid', 'anonHandle', 'isOJ',
+          'body', 'score', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'confessionId', 'authorUid', 'anonHandle', 'isOJ',
+          'body', 'score', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.confessionId) &&
+        data.confessionId == confessionId &&
+        isValidId(data.authorUid) &&
+        data.anonHandle is string && data.anonHandle.size() >= 2 && data.anonHandle.size() <= 8 &&
+        data.anonHandle.matches('^(OJ|#[1-9][0-9]{0,2})$') &&
+        data.isOJ is bool &&
+        ((data.isOJ == true && data.anonHandle == 'OJ') ||
+         (data.isOJ == false && data.anonHandle != 'OJ')) &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 400 &&
+        data.score is int && data.score >= -50 && data.score <= 10000 &&
+        data.status is string && data.status.size() <= 16 && data.status in ['active', 'removed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConfessionVote(data, confessionId) {
+      return data.keys().hasAll(['uid', 'confessionId', 'value', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'confessionId', 'value', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidId(data.confessionId) &&
+        data.confessionId == confessionId &&
+        data.value is int && data.value in [-1, 1] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConfessionReaction(data, confessionId) {
+      return data.keys().hasAll(['uid', 'confessionId', 'reaction', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'confessionId', 'reaction', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidId(data.confessionId) &&
+        data.confessionId == confessionId &&
+        data.reaction is string && data.reaction.size() <= 16 &&
+        data.reaction in ['laugh', 'relatable', 'shocked', 'support'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReplyVote(data, replyId) {
+      return data.keys().hasAll(['uid', 'replyId', 'value', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'replyId', 'value', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidId(data.replyId) &&
+        data.replyId == replyId &&
+        data.value is int && data.value in [-1, 1] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPollVote(data, confessionId) {
+      return data.keys().hasAll(['uid', 'confessionId', 'optionIndex', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'confessionId', 'optionIndex', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidId(data.confessionId) &&
+        data.confessionId == confessionId &&
+        data.optionIndex is int && data.optionIndex >= 0 && data.optionIndex <= 3 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReport(data, confessionId) {
+      return data.keys().hasAll(['uid', 'confessionId', 'reason', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'confessionId', 'reason', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidId(data.confessionId) &&
+        data.confessionId == confessionId &&
+        data.reason is string && data.reason.size() <= 40 && data.reason in [
+          'Harassment',
+          'Personal Info / Doxxing',
+          'Spam',
+          'Hate Speech'
+        ] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDailyPrompt(data) {
+      return data.keys().hasAll(['question', 'hashtag', 'updatedAt']) &&
+        data.keys().hasOnly(['question', 'hashtag', 'updatedAt']) &&
+        data.question is string && data.question.size() >= 8 && data.question.size() <= 220 &&
+        data.hashtag is string && data.hashtag.size() >= 2 && data.hashtag.size() <= 24 &&
+        data.hashtag.matches('^#[a-zA-Z0-9_]+$') &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /settings/{settingId} (Admin-Managed App Settings)
+    // =========================================================================
+    match /settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && settingId == 'dailyPrompt';
+      allow list: if false;
+
+      allow create, update: if isBootstrappedAdmin() &&
+        isValidId(settingId) &&
+        settingId == 'dailyPrompt' &&
+        isValidDailyPrompt(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isBootstrappedAdmin() &&
+        isValidId(settingId) &&
+        settingId == 'dailyPrompt';
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId} (Strictly Private Owner-Only, Zero PII)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        !('campusZone' in incoming()) &&
+        incoming().karma == 100 &&
+        incoming().postCount == 0 &&
+        incoming().replyCount == 0 &&
+        incoming().voteCount == 0 &&
+        incoming().pinnedIds.size() == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().karma <= existing().karma + 25 &&
+        incoming().postCount <= existing().postCount + 1 &&
+        incoming().replyCount <= existing().replyCount + 1 &&
+        incoming().voteCount <= existing().voteCount + 1 &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'karma', 'locationName', 'postCount', 'replyCount', 'voteCount', 'pinnedIds', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /confessions/{confessionId}
+    // =========================================================================
+    match /confessions/{confessionId} {
+      allow get: if isSignedIn() && isValidId(confessionId) && (
+        existing().status == 'active' ||
+        existing().authorUid == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.status == 'active' ||
+        resource.data.authorUid == request.auth.uid ||
+        isBootstrappedAdmin()
+      );
+
+      allow create: if isVerified() &&
+        isValidId(confessionId) &&
+        isValidConfession(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().channel == 'Confessions' &&
+        !('campusZone' in incoming()) &&
+        !('proximityLabel' in incoming()) &&
+        incoming().score == 0 &&
+        incoming().replyCount == 0 &&
+        incoming().reportCount == 0 &&
+        incoming().status == 'active' &&
+        isZeroPollCounts(incoming().pollCounts) &&
+        (!('reactions' in incoming()) || isZeroReactionsMap(incoming().reactions)) &&
+        (!('isEphemeral' in incoming()) ||
+          (incoming().isEphemeral == false && (!('expiresAt' in incoming()) || incoming().expiresAt == null)) ||
+          (incoming().isEphemeral == true &&
+            'expiresAt' in incoming() &&
+            incoming().expiresAt is timestamp &&
+            incoming().expiresAt > request.time &&
+            incoming().expiresAt <= request.time + duration.value(25, 'h'))) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(confessionId) &&
+        isValidConfession(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().channel == existing().channel &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 0: Admin moderation override
+          (isBootstrappedAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Tier 1: Author soft-remove (Terminal State Locking)
+          (existing().authorUid == request.auth.uid &&
+            existing().status != 'removed' &&
+            incoming().status == 'removed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          // Tier 2a: Community vote score update (atomic with user vote doc)
+          (existing().status == 'active' &&
+            incoming().score >= existing().score - 2 &&
+            incoming().score <= existing().score + 2 &&
+            incoming().score != existing().score &&
+            (
+              (incoming().diff(existing()).affectedKeys().hasOnly(['score', 'updatedAt']) &&
+                incoming().status == 'active') ||
+              (incoming().score <= -5 &&
+                incoming().status == 'hidden' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['score', 'status', 'updatedAt']))
+            ) &&
+            (existsAfter(/databases/$(database)/documents/confessions/$(confessionId)/votes/$(request.auth.uid)) ||
+             exists(/databases/$(database)/documents/confessions/$(confessionId)/votes/$(request.auth.uid)))) ||
+          // Tier 2b: Reply count increment (+1 on active confession)
+          (existing().status == 'active' &&
+            incoming().replyCount == existing().replyCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['replyCount', 'updatedAt'])) ||
+          // Tier 2c: Poll vote count increment (strictly once, atomic with new pollVote doc)
+          (existing().status == 'active' &&
+            existing().hasPoll == true &&
+            isValidPollIncrement(incoming().pollCounts, existing().pollCounts) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['pollCounts', 'updatedAt']) &&
+            !exists(/databases/$(database)/documents/confessions/$(confessionId)/pollVotes/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/confessions/$(confessionId)/pollVotes/$(request.auth.uid))) ||
+          // Tier 2d: Report count increment (strictly once, atomic with new report doc)
+          (existing().status == 'active' &&
+            incoming().reportCount == existing().reportCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reportCount', 'updatedAt']) &&
+            !exists(/databases/$(database)/documents/confessions/$(confessionId)/reports/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/confessions/$(confessionId)/reports/$(request.auth.uid))) ||
+          // Tier 2e: Emoji reaction count update (atomic with user reaction doc)
+          (existing().status == 'active' &&
+            'reactions' in incoming() &&
+            isValidReactionsMap(incoming().reactions) &&
+            isValidReactionDelta(incoming().reactions, existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) &&
+            (existsAfter(/databases/$(database)/documents/confessions/$(confessionId)/reactions/$(request.auth.uid)) ||
+             exists(/databases/$(database)/documents/confessions/$(confessionId)/reactions/$(request.auth.uid))))
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(confessionId) && (
+          existing().authorUid == request.auth.uid ||
+          isBootstrappedAdmin()
+        );
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /confessions/{confessionId}/replies/{replyId}
+      // -----------------------------------------------------------------------
+      match /replies/{replyId} {
+        allow get: if isSignedIn() && isValidId(confessionId) && isValidId(replyId) && (
+          existing().status == 'active' ||
+          existing().authorUid == request.auth.uid ||
+          isBootstrappedAdmin()
+        );
+
+        allow list: if isSignedIn() && (
+          resource.data.status == 'active' ||
+          resource.data.authorUid == request.auth.uid ||
+          isBootstrappedAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(replyId) &&
+          isValidReply(incoming(), confessionId) &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().score == 0 &&
+          incoming().status == 'active' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/confessions/$(confessionId)) &&
+          get(/databases/$(database)/documents/confessions/$(confessionId)).data.status == 'active' &&
+          incoming().isOJ == (get(/databases/$(database)/documents/confessions/$(confessionId)).data.authorUid == request.auth.uid);
+
+        allow update: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(replyId) &&
+          isValidReply(incoming(), confessionId) &&
+          incoming().confessionId == existing().confessionId &&
+          incoming().authorUid == existing().authorUid &&
+          incoming().anonHandle == existing().anonHandle &&
+          incoming().isOJ == existing().isOJ &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            // Admin or Author soft-remove (Terminal State Locking)
+            ((existing().authorUid == request.auth.uid || isBootstrappedAdmin()) &&
+              existing().status != 'removed' &&
+              incoming().status == 'removed' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+            // Community reply vote score update (atomic with user replyVote doc)
+            (existing().status == 'active' &&
+              incoming().score >= existing().score - 2 &&
+              incoming().score <= existing().score + 2 &&
+              incoming().score != existing().score &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['score', 'updatedAt']) &&
+              (existsAfter(/databases/$(database)/documents/confessions/$(confessionId)/replies/$(replyId)/replyVotes/$(request.auth.uid)) ||
+               exists(/databases/$(database)/documents/confessions/$(confessionId)/replies/$(replyId)/replyVotes/$(request.auth.uid))))
+          );
+
+        allow delete: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(replyId) && (
+            existing().authorUid == request.auth.uid ||
+            isBootstrappedAdmin()
+          );
+
+        // ---------------------------------------------------------------------
+        // Subcollection: .../replyVotes/{voteId}
+        // ---------------------------------------------------------------------
+        match /replyVotes/{voteId} {
+          allow get: if isSignedIn() && isValidId(confessionId) && isValidId(replyId) && isValidId(voteId) && voteId == request.auth.uid;
+          allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+          allow create: if isVerified() &&
+            isValidId(confessionId) &&
+            isValidId(replyId) &&
+            isValidId(voteId) &&
+            voteId == request.auth.uid &&
+            isValidReplyVote(incoming(), replyId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            exists(/databases/$(database)/documents/confessions/$(confessionId)/replies/$(replyId));
+
+          allow update: if isVerified() &&
+            isValidId(confessionId) &&
+            isValidId(replyId) &&
+            isValidId(voteId) &&
+            voteId == request.auth.uid &&
+            isValidReplyVote(incoming(), replyId) &&
+            incoming().uid == existing().uid &&
+            incoming().replyId == existing().replyId &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['value', 'updatedAt']);
+
+          allow delete: if isVerified() &&
+            isValidId(confessionId) &&
+            isValidId(replyId) &&
+            isValidId(voteId) &&
+            voteId == request.auth.uid;
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /confessions/{confessionId}/votes/{voteId}
+      // -----------------------------------------------------------------------
+      match /votes/{voteId} {
+        allow get: if isSignedIn() && isValidId(confessionId) && isValidId(voteId) && voteId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(voteId) &&
+          voteId == request.auth.uid &&
+          isValidConfessionVote(incoming(), confessionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/confessions/$(confessionId));
+
+        allow update: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(voteId) &&
+          voteId == request.auth.uid &&
+          isValidConfessionVote(incoming(), confessionId) &&
+          incoming().uid == existing().uid &&
+          incoming().confessionId == existing().confessionId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['value', 'updatedAt']);
+
+        allow delete: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(voteId) &&
+          voteId == request.auth.uid;
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /confessions/{confessionId}/reactions/{reactionId}
+      // -----------------------------------------------------------------------
+      match /reactions/{reactionId} {
+        allow get: if isSignedIn() && isValidId(confessionId) && isValidId(reactionId) && reactionId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(reactionId) &&
+          reactionId == request.auth.uid &&
+          isValidConfessionReaction(incoming(), confessionId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/confessions/$(confessionId));
+
+        allow update: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(reactionId) &&
+          reactionId == request.auth.uid &&
+          isValidConfessionReaction(incoming(), confessionId) &&
+          incoming().uid == existing().uid &&
+          incoming().confessionId == existing().confessionId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['reaction', 'updatedAt']);
+
+        allow delete: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(reactionId) &&
+          reactionId == request.auth.uid;
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /confessions/{confessionId}/pollVotes/{voteId}
+      // -----------------------------------------------------------------------
+      match /pollVotes/{voteId} {
+        allow get: if isSignedIn() && isValidId(confessionId) && isValidId(voteId) && voteId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.uid == request.auth.uid;
+
+        allow create: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(voteId) &&
+          voteId == request.auth.uid &&
+          isValidPollVote(incoming(), confessionId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/confessions/$(confessionId)) &&
+          get(/databases/$(database)/documents/confessions/$(confessionId)).data.hasPoll == true;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /confessions/{confessionId}/reports/{reportId}
+      // -----------------------------------------------------------------------
+      match /reports/{reportId} {
+        allow get: if isSignedIn() && isValidId(confessionId) && isValidId(reportId) && (
+          reportId == request.auth.uid || isBootstrappedAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.uid == request.auth.uid || isBootstrappedAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(confessionId) &&
+          isValidId(reportId) &&
+          reportId == request.auth.uid &&
+          isValidReport(incoming(), confessionId) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/confessions/$(confessionId));
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
