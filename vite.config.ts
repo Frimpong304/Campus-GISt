@@ -79,7 +79,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          // vite-plugin-pwa dev mode relies on Vite HMR (`import.meta.hot.send`),
+          // so only enable dev SW when HMR is active. Production builds always include the full PWA.
+          enabled: process.env.DISABLE_HMR !== 'true',
           type: 'module',
         },
       }),
